@@ -1,0 +1,104 @@
+name: Web CI
+
+# Reusable workflow for @arnararin web products (games, seidwyn, future).
+# Consumers call this via:
+#
+#   jobs:
+#     ci:
+#       uses: arnararin/.github/.github/workflows/web-ci.yml@main
+#       secrets:
+#         NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
+#
+# Pipeline: install → lint → typecheck → test → build.
+# Lighthouse and deploy are intentionally NOT here yet — they're added
+# per-consumer until the patterns stabilize across repos.
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: 'Node version to use (default 22; pnpm 11.4+ requires >= 22.13).'
+        required: false
+        type: string
+        default: '22'
+      pnpm-version:
+        description: 'pnpm version to use.'
+        required: false
+        type: string
+        default: '11.4.0'
+      typecheck:
+        description: 'Run `pnpm typecheck`. Disable if your repo has no typecheck script.'
+        required: false
+        type: boolean
+        default: true
+      test:
+        description: 'Run `pnpm test`. Disable if your repo has no tests yet.'
+        required: false
+        type: boolean
+        default: true
+      build:
+        description: 'Run `pnpm build`. Disable for library-only repos with no build step.'
+        required: false
+        type: boolean
+        default: true
+      working-directory:
+        description: 'Working directory for all pnpm commands. Default: repo root.'
+        required: false
+        type: string
+        default: '.'
+    secrets:
+      NODE_AUTH_TOKEN:
+        description: 'GitHub Packages PAT with read:packages for installing @arnararin/* packages. Falls back to GITHUB_TOKEN if not set, which works for public-package install.'
+        required: false
+
+permissions:
+  contents: read
+
+# Cancel in-progress runs on a branch when a new push happens.
+concurrency:
+  group: web-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Lint + Typecheck + Test + Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: ${{ inputs.pnpm-version }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: pnpm
+          cache-dependency-path: ${{ inputs.working-directory }}/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        if: ${{ inputs.typecheck }}
+        run: pnpm typecheck
+
+      - name: Test
+        if: ${{ inputs.test }}
+        run: pnpm test
+
+      - name: Build
+        if: ${{ inputs.build }}
+        run: pnpm build
